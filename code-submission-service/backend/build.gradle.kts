@@ -60,7 +60,13 @@ val generatedStaticResources = layout.buildDirectory.dir("generated-resources/fr
 val buildFrontend by tasks.registering(Exec::class) {
     description = "Builds the React student editor with npm."
     workingDir = frontendDirectory.asFile
-    commandLine("sh", "-c", "npm ci && npm run build")
+    // Windows has no sh; cmd.exe runs the same command chain there.
+    val isWindows = System.getProperty("os.name").lowercase().contains("windows")
+    if (isWindows) {
+        commandLine("cmd", "/c", "npm ci && npm run build")
+    } else {
+        commandLine("sh", "-c", "npm ci && npm run build")
+    }
     inputs.dir(frontendDirectory.dir("src"))
     inputs.files(frontendDirectory.file("package.json"), frontendDirectory.file("package-lock.json"), frontendDirectory.file("index.html"))
     outputs.dir(frontendDirectory.dir("dist"))
