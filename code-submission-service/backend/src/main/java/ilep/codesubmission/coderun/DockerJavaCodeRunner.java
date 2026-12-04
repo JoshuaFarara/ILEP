@@ -5,8 +5,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -59,8 +61,10 @@ public class DockerJavaCodeRunner implements JavaCodeRunner {
 		try {
 			submissionDirectory = writeSubmissionFiles(className, sourceCode, standardInput);
 			Process dockerProcess = new ProcessBuilder(dockerRunCommand(containerName, className, submissionDirectory))
-					.redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")))
 					.start();
+			// No input for the docker client itself (the program's input comes from input.txt). Closing the
+			// stream signals end of input on every operating system, unlike redirecting from /dev/null.
+			dockerProcess.getOutputStream().close();
 			Future<CappedOutput> standardOutputFuture = outputReaders.submit(() -> readCapped(dockerProcess.getInputStream()));
 			Future<CappedOutput> standardErrorFuture = outputReaders.submit(() -> readCapped(dockerProcess.getErrorStream()));
 
@@ -131,14 +135,25 @@ public class DockerJavaCodeRunner implements JavaCodeRunner {
 	}
 
 	private Path writeSubmissionFiles(String className, String sourceCode, String standardInput) throws IOException {
-		Path submissionDirectory = Files.createTempDirectory("code-run-",
-				PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwxr-xr-x")));
-		var readableByAll = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-r--r--"));
+		Path submissionDirectory = Files.createTempDirectory("code-run-", posixPermissionsIfSupported("rwxr-xr-x"));
+		FileAttribute<?>[] readableByAll = posixPermissionsIfSupported("rw-r--r--");
 		Path sourceFile = Files.createFile(submissionDirectory.resolve(className + ".java"), readableByAll);
 		Files.writeString(sourceFile, sourceCode, StandardCharsets.UTF_8);
 		Path inputFile = Files.createFile(submissionDirectory.resolve("input.txt"), readableByAll);
 		Files.writeString(inputFile, standardInput, StandardCharsets.UTF_8);
 		return submissionDirectory;
+	}
+
+	/**
+	 * The sandbox user (nobody) must be able to read the submission files. Linux and macOS need explicit
+	 * POSIX permissions for that; Windows has no POSIX permissions, and Docker Desktop's mount makes the
+	 * files readable anyway, so there we create them with the defaults.
+	 */
+	private static FileAttribute<?>[] posixPermissionsIfSupported(String permissions) {
+		if (!FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+			return new FileAttribute<?>[0];
+		}
+		return new FileAttribute<?>[] { PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString(permissions)) };
 	}
 
 	private record CappedOutput(String text, boolean truncated) {
