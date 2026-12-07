@@ -197,7 +197,7 @@ public class CodeSubmissionController {
 				view.showError(result.syncResult().skippedStudentCount()
 						+ " student(s) have no Eagle ID on the roster and cannot join.");
 			}
-		}, this::saveCourseStore);
+		}, failure -> saveCourseStore());
 	}
 
 	private record CreatedAssignmentResult(CodeSubmissionClient.RosterSynchronizationResult syncResult,
@@ -220,7 +220,23 @@ public class CodeSubmissionController {
 			saveCourseStore();
 			view.showAssignment(course.getLabel(), assignment.title(), assignment.joinCode(), assignment.joinUrl(), true);
 			showStatus(finalStatuses);
-		}, null);
+		}, failure -> handleFailedClose(assignment, failure));
+	}
+
+	/**
+	 * Without this, an assignment the service can't close (service down, database reset) would stay
+	 * in ILEP forever and block every new assignment for the course.
+	 */
+	private void handleFailedClose(CodeSubmissionAssignment assignment, Throwable failure) {
+		if (view.askToRemoveAfterFailedClose(assignment.title(), messageFor(failure))) {
+			course.clearCurrentAssignment();
+			saveCourseStore();
+			view.clearError();
+			showCurrentState();
+			return;
+		}
+		// Keep it: resume the live status that closing paused
+		statusPolling.play();
 	}
 
 	private void handleNewAssignment() {
@@ -291,11 +307,11 @@ public class CodeSubmissionController {
 
 	/**
 	 * Runs {@code work} on the background thread with the busy indicator showing, then calls
-	 * {@code onSuccess} on the JavaFX thread. On failure, shows the error and calls {@code onFailure}
-	 * if given.
+	 * {@code onSuccess} on the JavaFX thread. On failure, shows the error and passes it to
+	 * {@code onFailure} if given.
 	 */
 	private <Result> void runInBackground(String busyMessage, Callable<Result> work, Consumer<Result> onSuccess,
-			Runnable onFailure) {
+			Consumer<Throwable> onFailure) {
 		view.setBusy(true, busyMessage);
 		Task<Result> task = new Task<>() {
 			@Override
@@ -311,7 +327,7 @@ public class CodeSubmissionController {
 			view.setBusy(false, null);
 			view.showError(messageFor(task.getException()));
 			if (onFailure != null) {
-				onFailure.run();
+				onFailure.accept(task.getException());
 			}
 		});
 		backgroundWork.submit(task);

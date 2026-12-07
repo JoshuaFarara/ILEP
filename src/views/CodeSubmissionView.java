@@ -14,6 +14,7 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.DatePicker;
@@ -312,6 +313,26 @@ public class CodeSubmissionView extends VBox {
 		fieldColumn.setMinWidth(0);
 		grid.getColumnConstraints().setAll(labelColumn, fieldColumn);
 		return grid;
+	}
+
+	/**
+	 * Asked when closing failed, e.g. because the service is down or no longer knows the assignment.
+	 * Returns true if the instructor chooses to remove the assignment from ILEP anyway.
+	 */
+	public boolean askToRemoveAfterFailedClose(String title, String reason) {
+		ButtonType removeFromIlep = new ButtonType("Remove from ILEP", ButtonBar.ButtonData.OK_DONE);
+		ButtonType keepIt = new ButtonType("Keep it", ButtonBar.ButtonData.CANCEL_CLOSE);
+		Alert alert = new Alert(Alert.AlertType.WARNING, reason + "\n\n"
+				+ "Remove from ILEP forgets this assignment on this computer so you can start a new one. "
+				+ "It does not close it on the service: if the service is only down, students may still be able "
+				+ "to join once it is back.", removeFromIlep, keepIt);
+		alert.setTitle("Code Submission");
+		alert.setHeaderText("Couldn't close \"" + title + "\"");
+		// Keep it is the safe default for Enter
+		((Button) alert.getDialogPane().lookupButton(removeFromIlep)).setDefaultButton(false);
+		((Button) alert.getDialogPane().lookupButton(keepIt)).setDefaultButton(true);
+		Optional<ButtonType> answer = alert.showAndWait();
+		return answer.isPresent() && answer.get() == removeFromIlep;
 	}
 
 	private static boolean confirm(String header, String detail) {
