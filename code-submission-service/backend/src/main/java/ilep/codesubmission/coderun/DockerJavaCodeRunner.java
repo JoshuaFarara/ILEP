@@ -129,9 +129,23 @@ public class DockerJavaCodeRunner implements JavaCodeRunner {
 				"--user", "65534:65534",
 				"--env", "CLASS_NAME=" + className,
 				"--env", "PROGRAM_TIMEOUT_SECONDS=" + runnerProperties.programTimeoutSeconds(),
-				"--volume", submissionDirectory.toAbsolutePath() + ":/submission:ro",
+				// --mount instead of --volume: a Windows path's drive-letter colon ("C:\...") would
+				// otherwise be confused with --volume's own ":" separators
+				"--mount", bindMountReadOnly(submissionDirectory.toAbsolutePath().toString(), "/submission"),
 				runnerProperties.image()));
 		return command;
+	}
+
+	/**
+	 * A read-only bind mount in Docker's --mount format. Docker reads that value as CSV, so a field
+	 * containing a comma or quote is quoted (quotes doubled).
+	 */
+	static String bindMountReadOnly(String hostPath, String containerPath) {
+		String sourceField = "source=" + hostPath;
+		if (sourceField.contains(",") || sourceField.contains("\"")) {
+			sourceField = "\"" + sourceField.replace("\"", "\"\"") + "\"";
+		}
+		return "type=bind," + sourceField + ",target=" + containerPath + ",readonly";
 	}
 
 	private Path writeSubmissionFiles(String className, String sourceCode, String standardInput) throws IOException {
